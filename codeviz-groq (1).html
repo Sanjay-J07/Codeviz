@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeViz — Groq-Powered Code Visualizer</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07080f;--bg2:#0d0f1a;--bg3:#121520;--bg4:#191d2e;--bg5:#20263a;
+  --border:#1e2440;--border2:#2a3358;
+  --a1:#f97316;--a2:#fb923c;--a3:#fdba74;
+  --g1:#22d3ee;--g2:#67e8f9;
+  --green:#4ade80;--danger:#f87171;--warn:#fbbf24;
+  --text:#e8eaf6;--muted:#35425e;--muted2:#536282;
+  --code:'JetBrains Mono',monospace;--ui:'Outfit',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font-family:var(--ui);background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px}
+
+/* ── HEADER ── */
+header{
+  display:flex;align-items:center;gap:12px;
+  padding:9px 18px;background:var(--bg2);
+  border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;
+}
+.logo{
+  font-size:20px;font-weight:800;letter-spacing:-1px;
+  background:linear-gradient(90deg,var(--a1),var(--a2),var(--g1));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.powered{
+  font-family:var(--code);font-size:10px;
+  background:var(--bg4);border:1px solid var(--border2);
+  border-radius:20px;padding:3px 11px;
+  display:flex;align-items:center;gap:6px;color:var(--muted2);white-space:nowrap;
+}
+.groq-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:linear-gradient(135deg,var(--a1),var(--g1));
+  animation:pulse 2s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(249,115,22,.5)}50%{box-shadow:0 0 0 6px rgba(249,115,22,0)}}
+
+.det-badge{
+  font-family:var(--code);font-size:10px;padding:3px 10px;
+  border-radius:20px;background:rgba(34,211,238,.1);
+  border:1px solid var(--g1);color:var(--g1);display:none;white-space:nowrap;
+}
+
+.lang-row{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.lp{
+  font-family:var(--code);font-size:10px;font-weight:500;
+  padding:3px 10px;border-radius:20px;border:1px solid var(--border2);
+  background:var(--bg4);color:var(--muted2);cursor:pointer;transition:all .15s;white-space:nowrap;
+}
+.lp:hover{border-color:var(--a1);color:var(--a1)}
+.lp.on{background:linear-gradient(90deg,var(--a1),var(--a2));border-color:transparent;color:#000;font-weight:700}
+
+/* ── WORKSPACE ── */
+.ws{display:grid;grid-template-columns:1fr 358px;flex:1;overflow:hidden}
+
+/* ── LEFT PANEL ── */
+.left{display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--border)}
+
+.pbar{
+  display:flex;align-items:center;gap:8px;padding:6px 14px;
+  background:var(--bg3);border-bottom:1px solid var(--border);
+  font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted2);
+}
+.pbar .ml{margin-left:auto;display:flex;gap:5px}
+
+/* editor */
+.ed-wrap{position:relative;background:#060810}
+#ta{
+  width:100%;min-height:158px;max-height:208px;
+  background:transparent;border:none;color:#c9d1d9;
+  font-family:var(--code);font-size:13px;line-height:1.65;
+  padding:12px 12px 12px 50px;resize:vertical;outline:none;tab-size:2;
+  caret-color:var(--a1);
+}
+.gutter{
+  position:absolute;left:0;top:0;bottom:0;width:42px;
+  padding:12px 0;display:flex;flex-direction:column;
+  align-items:flex-end;padding-right:9px;pointer-events:none;
+  font-family:var(--code);font-size:11px;color:var(--muted);
+  line-height:1.65;border-right:1px solid var(--border);
+  background:#040608;user-select:none;
+}
+.gln{height:21.5px;display:flex;align-items:center;transition:color .15s}
+.gln.cur{color:var(--a1);font-weight:700}
+
+/* toolbar */
+.tbar{
+  display:flex;align-items:center;gap:5px;padding:8px 12px;
+  background:var(--bg3);border-top:1px solid var(--border);flex-wrap:wrap;
+}
+.btn{
+  font-family:var(--ui);font-size:12px;font-weight:600;
+  padding:5px 14px;border-radius:6px;border:none;cursor:pointer;
+  transition:all .15s;display:inline-flex;align-items:center;gap:4px;
+}
+.btn-g{background:linear-gradient(90deg,var(--a1),var(--a2));color:#000}
+.btn-g:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.btn-o{background:var(--bg4);color:var(--text);border:1px solid var(--border2)}
+.btn-o:hover{border-color:var(--a1);color:var(--a1)}
+.btn:disabled{opacity:.35;cursor:not-allowed;transform:none!important;filter:none!important}
+.sbadge{
+  font-family:var(--code);font-size:11px;
+  background:var(--bg4);border:1px solid var(--border2);
+  border-radius:4px;padding:3px 10px;color:var(--g1);margin-left:4px;
+}
+.spd{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted2)}
+#spd{width:70px;accent-color:var(--a1)}
+
+/* viz scroll */
+.vscroll{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:9px}
+
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;color:var(--muted2);text-align:center}
+.empty-ico{font-size:52px}
+.empty-t{font-size:17px;font-weight:700;color:var(--text)}
+.empty-s{font-size:13px;line-height:1.7;max-width:340px}
+
+.slbl{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted2);display:flex;align-items:center;gap:7px}
+.slbl::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* step banner */
+.sbanner{
+  background:var(--bg3);border:1px solid var(--border2);
+  border-left:3px solid var(--a1);border-radius:8px;
+  padding:10px 14px;font-size:13px;line-height:1.6;
+}
+.sbanner .phase{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--a1);margin-bottom:4px;font-family:var(--code)}
+.sbanner code{font-family:var(--code);background:var(--bg4);padding:1px 5px;border-radius:3px;font-size:11px;color:var(--a2)}
+
+/* code view */
+.cview{background:#060810;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-family:var(--code);font-size:12.5px;line-height:1.65}
+.cvline{display:flex;padding:1px 0;transition:background .2s}
+.cvline.act{background:rgba(249,115,22,.1);border-left:2px solid var(--a1)}
+.cvline.done{background:rgba(34,211,238,.04)}
+.cvline .lno{width:34px;text-align:right;padding-right:9px;color:var(--muted);font-size:11px;flex-shrink:0;padding-top:1px}
+.cvline.act .lno{color:var(--a1);font-weight:700}
+.cvline .lco{padding:0 10px;white-space:pre;color:#c9d1d9}
+.cvline.act .lco{color:#fff}
+
+/* variables */
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:7px}
+.vcard{background:var(--bg3);border:1px solid var(--border2);border-radius:7px;padding:8px 10px;transition:all .25s}
+.vcard.chg{border-color:var(--warn);animation:vpulse .5s}
+@keyframes vpulse{0%{box-shadow:0 0 0 0 rgba(251,191,36,.5)}100%{box-shadow:0 0 0 8px rgba(251,191,36,0)}}
+.vn{font-family:var(--code);font-size:10px;color:var(--muted2);margin-bottom:3px}
+.vv{font-family:var(--code);font-size:13px;font-weight:700;color:var(--green);word-break:break-all}
+.vt{font-size:9px;color:var(--muted);margin-top:2px}
+
+/* arrays */
+.awrap{display:flex;gap:4px;flex-wrap:wrap;align-items:flex-end}
+.acell{
+  background:var(--bg4);border:1px solid var(--border2);border-radius:5px;
+  min-width:36px;padding:6px 4px;text-align:center;
+  font-family:var(--code);font-size:13px;font-weight:700;color:var(--text);transition:all .25s;
+}
+.acell .ai{font-size:9px;color:var(--muted);display:block;margin-top:2px}
+.acell.hi{background:rgba(34,211,238,.2);border-color:var(--g1);color:var(--g1)}
+.acell.cmp{background:rgba(251,191,36,.2);border-color:var(--warn);color:var(--warn)}
+.acell.swp{background:rgba(248,113,113,.2);border-color:var(--danger);color:var(--danger)}
+.acell.srt{background:rgba(74,222,128,.15);border-color:var(--green);color:var(--green)}
+.acell.pvt{background:rgba(249,115,22,.2);border-color:var(--a1);color:var(--a1)}
+
+/* objects */
+.otbl{width:100%;border-collapse:collapse;font-family:var(--code);font-size:12px}
+.otbl td{padding:5px 10px;border:1px solid var(--border)}
+.otbl td:first-child{color:var(--g1);background:var(--bg4);white-space:nowrap}
+.otbl td:last-child{color:var(--green)}
+
+/* linked list */
+.prow{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.pnode{background:var(--bg4);border:1px solid var(--border2);border-radius:6px;padding:6px 10px;font-family:var(--code);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:44px;transition:all .25s}
+.pnode.cur{border-color:var(--a1);background:rgba(249,115,22,.1)}
+.pnode .pv{font-weight:700;color:var(--text)}
+.pnode .pl{font-size:9px;color:var(--muted2)}
+.parr{color:var(--muted2);font-size:18px;align-self:center}
+
+/* call stack */
+.sframes{display:flex;flex-direction:column-reverse;gap:4px}
+.sframe{background:var(--bg4);border:1px solid var(--border2);border-radius:5px;padding:7px 12px;font-family:var(--code);font-size:12px;display:flex;align-items:center;gap:8px;transition:all .25s}
+.sframe.top{border-color:var(--g1);background:rgba(34,211,238,.08)}
+.sframe .fn{color:var(--g1);font-weight:700}
+.sframe .fa{color:var(--muted2)}
+
+/* console */
+.cons{background:#040608;border:1px solid var(--border);border-radius:7px;padding:9px 13px;font-family:var(--code);font-size:12px;max-height:90px;overflow-y:auto}
+.cout{color:var(--green);margin-bottom:2px}
+.cout::before{content:'> ';color:var(--muted)}
+.cerr{color:var(--danger);margin-bottom:2px}
+.cerr::before{content:'! ';color:var(--muted)}
+
+/* error box */
+.errbox{background:rgba(248,113,113,.07);border:1px solid rgba(248,113,113,.35);border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.6}
+.errbox .et{color:var(--danger);font-weight:700;margin-bottom:6px;font-size:14px}
+.errbox .em{color:var(--text);font-family:var(--code);font-size:11px;margin-bottom:8px;word-break:break-all}
+.errbox .ef{color:var(--muted2);font-size:12px;border-top:1px solid rgba(248,113,113,.2);padding-top:8px}
+.errbox a{color:var(--g1)}
+
+/* ── RIGHT: CHAT ── */
+.rpanel{display:flex;flex-direction:column;background:var(--bg2);overflow:hidden}
+.chips{display:flex;gap:4px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid var(--border)}
+.chip{font-family:var(--code);font-size:10px;padding:3px 9px;background:var(--bg4);border:1px solid var(--border2);border-radius:20px;color:var(--muted2);cursor:pointer;transition:all .15s;white-space:nowrap}
+.chip:hover{border-color:var(--a1);color:var(--a1)}
+
+.cmsgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+.msg{display:flex;gap:8px;animation:fu .25s ease}
+@keyframes fu{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.msg.user{flex-direction:row-reverse}
+.av{width:28px;height:28px;border-radius:7px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800}
+.av.ai{background:linear-gradient(135deg,var(--a1),var(--g1));color:#000}
+.av.user{background:var(--bg4);border:1px solid var(--border2);color:var(--text)}
+.bbl{max-width:268px;padding:9px 13px;border-radius:10px;font-size:12.5px;line-height:1.6}
+.msg.ai .bbl{background:var(--bg3);border:1px solid var(--border2);border-top-left-radius:2px}
+.msg.user .bbl{background:linear-gradient(90deg,var(--a1),var(--a2));color:#000;border-top-right-radius:2px;font-weight:500}
+.bbl code{font-family:var(--code);font-size:11px;background:rgba(0,0,0,.3);padding:1px 5px;border-radius:3px;color:var(--a2)}
+.msg.user .bbl code{background:rgba(0,0,0,.2);color:#000}
+.bbl pre{font-family:var(--code);font-size:11px;background:#060810;padding:8px 10px;border-radius:5px;margin:5px 0;overflow-x:auto;border:1px solid var(--border);color:#c9d1d9}
+
+.tdots{display:flex;gap:4px;padding:4px 0}
+.tdots span{width:6px;height:6px;border-radius:50%;background:var(--muted2);animation:bo 1.1s infinite}
+.tdots span:nth-child(2){animation-delay:.18s}
+.tdots span:nth-child(3){animation-delay:.36s}
+@keyframes bo{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-5px)}}
+
+.cinput{padding:10px 12px;border-top:1px solid var(--border);display:flex;gap:7px;align-items:flex-end}
+#ci{flex:1;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-family:var(--ui);font-size:13px;padding:8px 11px;resize:none;outline:none;min-height:36px;max-height:90px;transition:border-color .2s}
+#ci:focus{border-color:var(--a1)}
+#ci::placeholder{color:var(--muted)}
+.sbtn{width:36px;height:36px;background:linear-gradient(135deg,var(--a1),var(--a2));border:none;border-radius:8px;color:#000;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;flex-shrink:0}
+.sbtn:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.sbtn svg{width:14px;height:14px}
+.loading-wrap{display:flex;align-items:center;justify-content:center;height:100%;gap:10px;color:var(--muted2);font-size:13px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">CodeViz</div>
+  <div class="powered"><span class="groq-dot"></span>Groq · Llama 3.3</div>
+  <div class="det-badge" id="detbadge">Auto-detected: <span id="detlang"></span></div>
+  <div class="lang-row" id="lrow">
+    <div class="lp on" data-lang="python">Python</div>
+    <div class="lp" data-lang="javascript">JavaScript</div>
+    <div class="lp" data-lang="typescript">TypeScript</div>
+    <div class="lp" data-lang="java">Java</div>
+    <div class="lp" data-lang="cpp">C++</div>
+    <div class="lp" data-lang="c">C</div>
+    <div class="lp" data-lang="go">Go</div>
+    <div class="lp" data-lang="rust">Rust</div>
+    <div class="lp" data-lang="ruby">Ruby</div>
+    <div class="lp" data-lang="swift">Swift</div>
+    <div class="lp" data-lang="kotlin">Kotlin</div>
+    <div class="lp" data-lang="csharp">C#</div>
+  </div>
+</header>
+
+<div class="ws">
+  <!-- LEFT -->
+  <div class="left">
+    <div style="flex-shrink:0;border-bottom:1px solid var(--border)">
+      <div class="pbar">
+        <span style="width:7px;height:7px;border-radius:50%;background:var(--a1);display:inline-block"></span>
+        Editor — language auto-detected on Visualize
+        <div class="ml">
+          <button class="btn btn-o" style="font-size:11px;padding:3px 10px" onclick="clearEd()">Clear</button>
+          <button class="btn btn-o" style="font-size:11px;padding:3px 10px" onclick="loadEx()">Load Example</button>
+        </div>
+      </div>
+      <div class="ed-wrap">
+        <div class="gutter" id="gut"></div>
+        <textarea id="ta" spellcheck="false" placeholder="// Paste ANY language here — Java, Python, C++, Go, Rust, etc.
+// Language is AUTO-DETECTED when you click Visualize
+// Powered by Groq (ultra-fast Llama 3.3)
+// Click ▶ Visualize to step through your code"></textarea>
+      </div>
+      <div class="tbar">
+        <button class="btn btn-g" onclick="startViz()">▶ Visualize</button>
+        <button class="btn btn-o" id="pb" onclick="prevStep()" disabled>← Prev</button>
+        <button class="btn btn-o" id="nb" onclick="nextStep()" disabled>Next →</button>
+        <button class="btn btn-o" id="plb" onclick="togglePlay()" disabled>⏵ Play</button>
+        <button class="btn btn-o" onclick="hardReset()" title="Reset">↺</button>
+        <span class="sbadge" id="sbadge">—</span>
+        <div class="spd">Speed <input type="range" id="spd" min="150" max="2000" value="800" step="50"></div>
+      </div>
+    </div>
+    <div class="vscroll" id="vs">
+      <div class="empty">
+        <div class="empty-ico">⚡</div>
+        <div class="empty-t">Paste code in any language</div>
+        <div class="empty-s">Language is <strong>auto-detected</strong>! Paste your code and click <strong>▶ Visualize</strong> — powered by ultra-fast <strong>Groq + Llama 3.3</strong>.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: CHAT -->
+  <div class="rpanel">
+    <div class="pbar" style="border-bottom:1px solid var(--border)">
+      <span style="width:7px;height:7px;border-radius:50%;background:var(--g1);display:inline-block"></span>
+      Groq Assistant
+    </div>
+    <div class="chips">
+      <span class="chip" onclick="qa('Show me bubble sort in the current language')">bubble sort</span>
+      <span class="chip" onclick="qa('Show me binary search')">binary search</span>
+      <span class="chip" onclick="qa('Show me quicksort')">quicksort</span>
+      <span class="chip" onclick="qa('Show me fibonacci recursion')">fibonacci</span>
+      <span class="chip" onclick="qa('Show me linked list reversal')">linked list</span>
+      <span class="chip" onclick="qa('Show me DFS traversal')">DFS</span>
+      <span class="chip" onclick="qa('Show me BFS')">BFS</span>
+      <span class="chip" onclick="qa('Explain what this step is doing in detail')">explain step</span>
+    </div>
+    <div class="cmsgs" id="cmsgs">
+      <div class="msg ai">
+        <div class="av ai">G</div>
+        <div class="bbl">
+          Hi! I'm powered by <strong>Groq + Llama 3.3 70B</strong> — ultra fast AI!<br><br>
+          I support <strong>12 languages</strong> with <strong>auto-detection</strong>.<br><br>
+          Paste any code and click <strong>▶ Visualize</strong>, or ask me to generate any algorithm!
+        </div>
+      </div>
+    </div>
+    <div class="cinput">
+      <textarea id="ci" rows="1" placeholder="Ask about the code or request an algorithm…" onkeydown="ck(event)"></textarea>
+      <button class="sbtn" onclick="sendChat()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── CONFIG — API KEY HARDCODED PERMANENTLY ───────────────────
+const GROQ_API_KEY = 'YOUR_GROQ_API_KEY_HERE'; // Replace with your key from console.groq.com
+const GROQ_MODEL   = 'llama-3.3-70b-versatile';
+const GROQ_URL     = 'https://api.groq.com/openai/v1/chat/completions';
+
+// ── STATE ────────────────────────────────────────────────────
+let steps=[], cur=-1, playing=false, playTmr=null, chatHist=[], lang='python';
+
+// ── LANGUAGE AUTO-DETECT ─────────────────────────────────────
+const PATTERNS=[
+  {l:'java',      f:c=>(c.match(/public\s+(class|static|void)|System\.out/g)||[]).length*3+(c.includes('public class')?4:0)},
+  {l:'cpp',       f:c=>(c.match(/#include\s*<|namespace std|cout\s*<</g)||[]).length*4},
+  {l:'c',         f:c=>(c.match(/#include\s*<stdio|printf\s*\(|int main\s*\(/g)||[]).length*4},
+  {l:'python',    f:c=>(c.match(/\bdef \b|\bprint\s*\(|\brange\s*\(|\bimport \b|\belif\b/g)||[]).length*2},
+  {l:'javascript',f:c=>(c.match(/\b(const|let|var)\b|=>/g)||[]).length+(c.includes('console.log')?4:0)},
+  {l:'typescript',f:c=>(c.match(/:\s*(number|string|boolean|void|any)\b|interface |<T>/g)||[]).length*3},
+  {l:'go',        f:c=>(c.match(/\bfunc \b|:=|package main|\bfmt\./g)||[]).length*3},
+  {l:'rust',      f:c=>(c.match(/\bfn \b|\blet mut\b|println!|Vec<|impl /g)||[]).length*3},
+  {l:'kotlin',    f:c=>(c.match(/\bfun \b|\bval \b|\bprintln\s*\(/g)||[]).length*2+(c.includes('fun main')?4:0)},
+  {l:'swift',     f:c=>(c.match(/\bfunc \b|\bguard \b|\binout\b|swapAt/g)||[]).length*2},
+  {l:'csharp',    f:c=>(c.match(/using System|Console\.|public class|namespace /g)||[]).length*3},
+  {l:'ruby',      f:c=>(c.match(/\bdef \b|\bend\b|\bputs \b|\.each\b|do\s*\|/g)||[]).length*2},
+];
+
+function detectLang(code){
+  let best={l:'python',s:0};
+  PATTERNS.forEach(p=>{const s=p.f(code);if(s>best.s)best={l:p.l,s};});
+  return best.l;
+}
+function autoLang(code){
+  const d=detectLang(code); lang=d;
+  document.querySelectorAll('.lp').forEach(p=>p.classList.toggle('on',p.dataset.lang===d));
+  const b=document.getElementById('detbadge');
+  document.getElementById('detlang').textContent=d;
+  b.style.display='flex';
+  clearTimeout(autoLang._t);
+  autoLang._t=setTimeout(()=>b.style.display='none',3000);
+}
+
+// ── EXAMPLES ─────────────────────────────────────────────────
+const EX={
+python:`def bubble_sort(arr):
+    n = len(arr)
+    for i in range(n):
+        for j in range(n - i - 1):
+            if arr[j] > arr[j + 1]:
+                arr[j], arr[j+1] = arr[j+1], arr[j]
+    return arr
+
+arr = [64, 34, 25, 12, 22, 11]
+result = bubble_sort(arr)
+print(result)`,
+javascript:`function bubbleSort(arr) {
+  let n = arr.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n - i - 1; j++) {
+      if (arr[j] > arr[j + 1])
+        [arr[j], arr[j+1]] = [arr[j+1], arr[j]];
+    }
+  }
+  return arr;
+}
+console.log(bubbleSort([64, 34, 25, 12, 22, 11]));`,
+typescript:`function bubbleSort(arr: number[]): number[] {
+  const n = arr.length;
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n-i-1; j++)
+      if (arr[j]>arr[j+1]) [arr[j],arr[j+1]]=[arr[j+1],arr[j]];
+  return arr;
+}
+console.log(bubbleSort([64,34,25,12,22,11]));`,
+java:`public class BubbleSort {
+    static int[] sort(int[] arr) {
+        int n = arr.length;
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n-i-1; j++)
+                if (arr[j] > arr[j+1]) {
+                    int t = arr[j]; arr[j] = arr[j+1]; arr[j+1] = t;
+                }
+        return arr;
+    }
+    public static void main(String[] args) {
+        int[] arr = {64, 34, 25, 12, 22, 11};
+        System.out.println(java.util.Arrays.toString(sort(arr)));
+    }
+}`,
+cpp:`#include <iostream>
+#include <vector>
+using namespace std;
+void bubbleSort(vector<int>& arr) {
+    int n = arr.size();
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n-i-1; j++)
+            if (arr[j] > arr[j+1]) swap(arr[j], arr[j+1]);
+}
+int main() {
+    vector<int> arr = {64, 34, 25, 12, 22, 11};
+    bubbleSort(arr);
+    for (int x : arr) cout << x << " ";
+}`,
+c:`#include <stdio.h>
+void bubbleSort(int a[], int n) {
+    for (int i=0; i<n; i++)
+        for (int j=0; j<n-i-1; j++)
+            if (a[j]>a[j+1]) { int t=a[j]; a[j]=a[j+1]; a[j+1]=t; }
+}
+int main() {
+    int a[] = {64, 34, 25, 12, 22, 11};
+    bubbleSort(a, 6);
+    for (int i=0; i<6; i++) printf("%d ", a[i]);
+}`,
+go:`package main
+import "fmt"
+func bubbleSort(arr []int) []int {
+    n := len(arr)
+    for i := 0; i < n; i++ {
+        for j := 0; j < n-i-1; j++ {
+            if arr[j] > arr[j+1] {
+                arr[j], arr[j+1] = arr[j+1], arr[j]
+            }
+        }
+    }
+    return arr
+}
+func main() { fmt.Println(bubbleSort([]int{64,34,25,12,22,11})) }`,
+rust:`fn bubble_sort(arr: &mut Vec<i32>) {
+    let n = arr.len();
+    for i in 0..n {
+        for j in 0..n-i-1 {
+            if arr[j] > arr[j+1] { arr.swap(j, j+1); }
+        }
+    }
+}
+fn main() {
+    let mut arr = vec![64, 34, 25, 12, 22, 11];
+    bubble_sort(&mut arr);
+    println!("{:?}", arr);
+}`,
+ruby:`def bubble_sort(arr)
+  n = arr.length
+  n.times do |i|
+    (n - i - 1).times do |j|
+      arr[j], arr[j+1] = arr[j+1], arr[j] if arr[j] > arr[j+1]
+    end
+  end
+  arr
+end
+puts bubble_sort([64, 34, 25, 12, 22, 11]).inspect`,
+swift:`func bubbleSort(_ arr: inout [Int]) {
+    let n = arr.count
+    for i in 0..<n {
+        for j in 0..<n-i-1 {
+            if arr[j] > arr[j+1] { arr.swapAt(j, j+1) }
+        }
+    }
+}
+var arr = [64, 34, 25, 12, 22, 11]
+bubbleSort(&arr)
+print(arr)`,
+kotlin:`fun bubbleSort(arr: IntArray): IntArray {
+    val n = arr.size
+    for (i in 0 until n)
+        for (j in 0 until n-i-1)
+            if (arr[j] > arr[j+1]) { val t=arr[j]; arr[j]=arr[j+1]; arr[j+1]=t }
+    return arr
+}
+fun main() { println(bubbleSort(intArrayOf(64,34,25,12,22,11)).toList()) }`,
+csharp:`using System;
+class BubbleSort {
+    static int[] Sort(int[] a) {
+        int n = a.Length;
+        for (int i=0; i<n; i++)
+            for (int j=0; j<n-i-1; j++)
+                if (a[j]>a[j+1]) { int t=a[j]; a[j]=a[j+1]; a[j+1]=t; }
+        return a;
+    }
+    static void Main() {
+        int[] a = {64, 34, 25, 12, 22, 11};
+        Console.WriteLine(string.Join(", ", Sort(a)));
+    }
+}`};
+
+// ── INIT ────────────────────────────────────────────────────
+window.onload=()=>{
+  updateGut();
+  document.getElementById('ta').addEventListener('input',updateGut);
+  document.getElementById('lrow').addEventListener('click',e=>{
+    const p=e.target.closest('.lp');if(!p)return;
+    document.querySelectorAll('.lp').forEach(x=>x.classList.remove('on'));
+    p.classList.add('on');lang=p.dataset.lang;
+  });
+};
+
+function updateGut(){
+  const lines=document.getElementById('ta').value.split('\n');
+  document.getElementById('gut').innerHTML=lines.map((_,i)=>`<div class="gln" id="gl${i+1}">${i+1}</div>`).join('');
+}
+function clearEd(){document.getElementById('ta').value='';updateGut();}
+function loadEx(){
+  document.getElementById('ta').value=EX[lang]||EX.python;updateGut();
+  addMsg('ai',`Loaded <strong>bubble sort</strong> in <code>${lang}</code>. Click <strong>▶ Visualize</strong>!`);
+}
+
+// ── GROQ API CALL ────────────────────────────────────────────
+async function groqCall(messages){
+  const r=await fetch(GROQ_URL,{
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'Authorization':`Bearer ${GROQ_API_KEY}`
+    },
+    body:JSON.stringify({
+      model:GROQ_MODEL,
+      messages,
+      temperature:0.1,
+      max_tokens:6000
+    })
+  });
+  if(!r.ok){
+    const t=await r.text();
+    let m=`HTTP ${r.status}`;
+    try{const j=JSON.parse(t);m=j.error?.message||m;}catch(e){}
+    throw new Error(m);
+  }
+  const d=await r.json();
+  if(d.error)throw new Error(d.error.message);
+  return d.choices?.[0]?.message?.content||'';
+}
+
+// ── VISUALIZE ────────────────────────────────────────────────
+async function startViz(){
+  const code=document.getElementById('ta').value.trim();
+  if(!code){addMsg('ai','Please paste some code first!');return;}
+
+  autoLang(code);
+  addMsg('ai',`⚡ Groq is tracing your <strong>${lang}</strong> code at lightning speed…`);
+  setLoading(true);softReset();
+
+  try{
+    const raw=await buildSteps(code);
+    steps=(raw&&raw.length)?raw:fallback(code);
+    cur=-1;enableCtrl(true);
+    document.getElementById('sbadge').textContent=`0 / ${steps.length}`;
+    addMsg('ai',`✅ <strong>${steps.length} steps</strong> ready! Click <code>Next →</code> or <code>⏵ Play</code> to trace through.`);
+    nextStep();
+  }catch(e){
+    console.error(e);
+    steps=fallback(document.getElementById('ta').value);
+    cur=-1;enableCtrl(true);nextStep();
+    showErr(e.message);
+  }
+  setLoading(false);
+}
+
+async function buildSteps(code){
+  const sys=`You are a precise code execution visualizer engine. Simulate the execution of the given ${lang} code and return ONLY a raw JSON array — no markdown fences, no explanation, just the JSON array.
+
+Each step object must have:
+{
+  "line": <1-based line number>,
+  "explanation": "<plain English what this line does and why>",
+  "phase": "<short context e.g. 'Pass i=1, Comparing j=2'>",
+  "variables": { "varname": currentValue },
+  "arrays": { "arrname": [currentValues] },
+  "objects": { "objname": { "key": value } },
+  "arrayHighlight": { "arrname": [indices] },
+  "arrayCompare":   { "arrname": [indices] },
+  "arraySwap":      { "arrname": [indices] },
+  "arraySorted":    { "arrname": [indices] },
+  "arrayPivot":     { "arrname": [indices] },
+  "callStack": [{"name":"funcName","args":"argsString"}],
+  "pointers": [{"label":"ptrName","value":"nodeVal","next":"nextVal or null"}],
+  "output": ["cumulative stdout lines so far"],
+  "errors": []
+}
+
+STRICT RULES:
+- Trace every meaningful line; unroll loops; CAP AT 60 STEPS TOTAL
+- For sorting algorithms: always populate arrayCompare, arraySwap, arraySorted at every relevant step
+- output[] is CUMULATIVE — never reset, only append new print lines
+- Only include variables that have been declared at this point
+- Language being traced: ${lang}
+- Return ONLY the raw JSON array. Absolutely no markdown, no backticks, no explanation outside the JSON.`;
+
+  const txt=await groqCall([
+    {role:'system',content:sys},
+    {role:'user',content:`Visualize this ${lang} code step by step:\n\n${code}`}
+  ]);
+
+  // strip any accidental markdown fences
+  const clean=txt.replace(/^```[\w]*\s*/,'').replace(/\s*```$/,'').trim();
+  return JSON.parse(clean);
+}
+
+function fallback(code){
+  return code.split('\n').map((l,i)=>({
+    line:i+1,
+    explanation:`Line ${i+1}: <code>${esc(l.trim()||'(blank line)')}</code>`,
+    variables:{},arrays:{},callStack:[],output:[],phase:''
+  }));
+}
+
+function showErr(msg){
+  const vs=document.getElementById('vs');
+  const d=mk('div','errbox');
+  d.innerHTML=`<div class="et">⚠ Groq API Error</div><div class="em">${esc(msg)}</div>
+  <div class="ef"><strong>Possible reasons:</strong><br>
+  • API key expired or rate limited — get a new one at <a href="https://console.groq.com" target="_blank">console.groq.com</a><br>
+  • Code is too large — try a shorter snippet<br>
+  • Temporary Groq outage — try again in a moment</div>`;
+  vs.insertBefore(d,vs.firstChild);
+  addMsg('ai',`❌ Groq error: <code>${esc(msg)}</code><br>Try again or visit <a href="https://console.groq.com" target="_blank" style="color:var(--g1)">console.groq.com</a> for a new key.`);
+}
+
+// ── RENDER STEP ───────────────────────────────────────────────
+function renderStep(step){
+  const lines=document.getElementById('ta').value.split('\n');
+  const vs=document.getElementById('vs');
+  vs.innerHTML='';
+
+  // banner
+  const ban=mk('div','sbanner');
+  if(step.phase){const ph=mk('div','phase');ph.textContent=step.phase;ban.appendChild(ph);}
+  const ex=mk('div');ex.innerHTML=step.explanation||'';ban.appendChild(ex);
+  vs.appendChild(ban);
+
+  // code view
+  vs.appendChild(lbl('Execution Trace'));
+  const cv=mk('div','cview');
+  lines.forEach((l,i)=>{
+    const row=mk('div','cvline');
+    if(i+1===step.line)row.classList.add('act');
+    else if(i+1<step.line)row.classList.add('done');
+    row.innerHTML=`<span class="lno">${i+1}</span><span class="lco">${esc(l)}</span>`;
+    cv.appendChild(row);
+  });
+  vs.appendChild(cv);
+  setTimeout(()=>{const a=cv.querySelector('.act');if(a)a.scrollIntoView({block:'nearest',behavior:'smooth'});},50);
+
+  // variables
+  const vars=step.variables||{};
+  if(Object.keys(vars).length){
+    vs.appendChild(lbl('Variables'));
+    const g=mk('div','vgrid');
+    Object.entries(vars).forEach(([k,v])=>{
+      const c=mk('div','vcard chg');
+      c.innerHTML=`<div class="vn">${esc(k)}</div><div class="vv">${esc(JSON.stringify(v))}</div><div class="vt">${Array.isArray(v)?'array':typeof v}</div>`;
+      setTimeout(()=>c.classList.remove('chg'),700);
+      g.appendChild(c);
+    });
+    vs.appendChild(g);
+  }
+
+  // arrays
+  Object.entries(step.arrays||{}).forEach(([name,arr])=>{
+    vs.appendChild(lbl(`Array: ${name}`));
+    const w=mk('div','awrap');
+    const hi=(step.arrayHighlight||{})[name]||[];
+    const cmp=(step.arrayCompare||{})[name]||[];
+    const swp=(step.arraySwap||{})[name]||[];
+    const srt=(step.arraySorted||{})[name]||[];
+    const pvt=(step.arrayPivot||{})[name]||[];
+    arr.forEach((v,idx)=>{
+      const c=mk('div','acell');
+      if(pvt.includes(idx))c.classList.add('pvt');
+      else if(srt.includes(idx))c.classList.add('srt');
+      else if(swp.includes(idx))c.classList.add('swp');
+      else if(cmp.includes(idx))c.classList.add('cmp');
+      else if(hi.includes(idx))c.classList.add('hi');
+      c.innerHTML=`${esc(String(v))}<span class="ai">[${idx}]</span>`;
+      w.appendChild(c);
+    });
+    vs.appendChild(w);
+  });
+
+  // objects
+  Object.entries(step.objects||{}).forEach(([name,obj])=>{
+    vs.appendChild(lbl(`Object: ${name}`));
+    const t=mk('table','otbl');
+    Object.entries(obj).forEach(([k,v])=>{
+      const tr=mk('tr');tr.innerHTML=`<td>${esc(String(k))}</td><td>${esc(JSON.stringify(v))}</td>`;t.appendChild(tr);
+    });
+    vs.appendChild(t);
+  });
+
+  // pointers / linked list
+  const ptrs=step.pointers||[];
+  if(ptrs.length){
+    vs.appendChild(lbl('Linked List'));
+    const row=mk('div','prow');
+    ptrs.forEach((p,i)=>{
+      const n=mk('div','pnode');if(i===0)n.classList.add('cur');
+      n.innerHTML=`<span class="pv">${esc(String(p.value))}</span><span class="pl">${esc(p.label||'')}</span>`;
+      row.appendChild(n);
+      if(p.next!==null&&p.next!==undefined&&i<ptrs.length-1){
+        const a=mk('span','parr');a.textContent='→';row.appendChild(a);
+      }
+    });
+    vs.appendChild(row);
+  }
+
+  // call stack
+  const cs=step.callStack||[];
+  if(cs.length){
+    vs.appendChild(lbl('Call Stack'));
+    const sf=mk('div','sframes');
+    cs.forEach((f,i)=>{
+      const fr=mk('div','sframe');if(i===cs.length-1)fr.classList.add('top');
+      fr.innerHTML=`<span class="fn">${esc(f.name)}</span><span class="fa">(${esc(f.args||'')})</span>`;
+      sf.appendChild(fr);
+    });
+    vs.appendChild(sf);
+  }
+
+  // console
+  const out=step.output||[],errs=step.errors||[];
+  if(out.length||errs.length){
+    vs.appendChild(lbl('Console Output'));
+    const con=mk('div','cons');
+    out.forEach(l=>{const d=mk('div','cout');d.textContent=l;con.appendChild(d);});
+    errs.forEach(l=>{const d=mk('div','cerr');d.textContent=l;con.appendChild(d);});
+    vs.appendChild(con);
+  }
+
+  // gutter highlight
+  document.querySelectorAll('.gln').forEach(e=>e.classList.remove('cur'));
+  const gl=document.getElementById(`gl${step.line}`);if(gl)gl.classList.add('cur');
+}
+
+// ── CONTROLS ─────────────────────────────────────────────────
+function nextStep(){
+  if(cur<steps.length-1){cur++;renderStep(steps[cur]);document.getElementById('sbadge').textContent=`${cur+1} / ${steps.length}`;}
+  else if(playing)togglePlay();
+}
+function prevStep(){
+  if(cur>0){cur--;renderStep(steps[cur]);document.getElementById('sbadge').textContent=`${cur+1} / ${steps.length}`;}
+}
+function togglePlay(){
+  playing=!playing;
+  const b=document.getElementById('plb');
+  if(playing){
+    b.textContent='⏸ Pause';
+    const d=2200-parseInt(document.getElementById('spd').value);
+    playTmr=setInterval(nextStep,Math.max(d,150));
+  }else{
+    b.textContent='⏵ Play';clearInterval(playTmr);
+  }
+}
+function softReset(){if(playing)togglePlay();steps=[];cur=-1;enableCtrl(false);document.getElementById('sbadge').textContent='—';}
+function hardReset(){
+  softReset();
+  document.getElementById('vs').innerHTML=`<div class="empty"><div class="empty-ico">⚡</div><div class="empty-t">Paste code in any language</div><div class="empty-s">Language is <strong>auto-detected</strong>. Paste code and click <strong>▶ Visualize</strong>.</div></div>`;
+  document.querySelectorAll('.gln').forEach(e=>e.classList.remove('cur'));
+}
+function enableCtrl(on){['pb','nb','plb'].forEach(id=>document.getElementById(id).disabled=!on);}
+function setLoading(on){
+  if(on)document.getElementById('vs').innerHTML=`<div class="loading-wrap"><div class="tdots"><span></span><span></span><span></span></div><span>Groq is tracing at lightning speed…</span></div>`;
+}
+
+// ── CHAT ─────────────────────────────────────────────────────
+async function sendChat(){
+  const el=document.getElementById('ci');
+  const txt=el.value.trim();if(!txt)return;
+  el.value='';
+  addMsg('user',esc(txt));
+  chatHist.push({role:'user',content:txt});
+
+  const tid=addTyping();
+  const code=document.getElementById('ta').value.trim();
+  const sc=cur>=0&&steps[cur]?`Current step ${cur+1}/${steps.length}: ${steps[cur].explanation}`:'';
+
+  const sys=`You are a helpful code visualization assistant powered by Groq (Llama 3.3 70B), supporting all major programming languages.
+
+When asked to generate/show/visualize an algorithm:
+1. Write clean idiomatic code in the currently selected language: ${lang}
+2. Wrap the code in a fenced code block with the language tag
+3. After the code block say exactly: "I've loaded this into the editor — click Visualize to step through it!"
+4. Briefly explain what the algorithm does
+
+When answering questions about the current visualization, reference exact variable names and the current step context.
+Keep responses concise. Use \`backticks\` for variable/function names.
+
+Selected language: ${lang}
+Code in editor:
+\`\`\`${lang}
+${code||'(empty)'}
+\`\`\`
+${sc}`;
+
+  try{
+    const msgs=[
+      {role:'system',content:sys},
+      ...chatHist.slice(-8),
+    ];
+    const reply=await groqCall(msgs);
+    removeTyping(tid);
+    chatHist.push({role:'assistant',content:reply});
+    // extract code block and load into editor
+    const m=reply.match(/```(?:\w+)?\n([\s\S]*?)```/);
+    if(m){document.getElementById('ta').value=m[1].trim();updateGut();}
+    addMsg('ai',fmt(reply));
+  }catch(e){
+    removeTyping(tid);
+    addMsg('ai',`Groq error: <code>${esc(e.message)}</code> — Please try again.`);
+  }
+}
+
+function fmt(t){
+  return t
+    .replace(/```(\w+)?\n([\s\S]*?)```/g,(_,l,c)=>`<pre><code>${esc(c.trim())}</code></pre>`)
+    .replace(/`([^`]+)`/g,'<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+    .replace(/\n/g,'<br>');
+}
+function addMsg(role,html){
+  const c=document.getElementById('cmsgs');
+  const d=mk('div',`msg ${role}`);
+  d.innerHTML=`<div class="av ${role}">${role==='ai'?'G':'U'}</div><div class="bbl">${html}</div>`;
+  c.appendChild(d);c.scrollTop=c.scrollHeight;
+}
+function addTyping(){
+  const c=document.getElementById('cmsgs'),id='td'+Date.now();
+  const d=mk('div','msg ai');d.id=id;
+  d.innerHTML=`<div class="av ai">G</div><div class="bbl"><div class="tdots"><span></span><span></span><span></span></div></div>`;
+  c.appendChild(d);c.scrollTop=c.scrollHeight;return id;
+}
+function removeTyping(id){const e=document.getElementById(id);if(e)e.remove();}
+function ck(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChat();}}
+function qa(q){document.getElementById('ci').value=q;sendChat();}
+function mk(tag,cls=''){const e=document.createElement(tag);if(cls)e.className=cls;return e;}
+function lbl(t){const e=mk('div','slbl');e.textContent=t;return e;}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+</script>
+</body>
+</html>

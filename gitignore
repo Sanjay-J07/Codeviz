@@ -1,0 +1,23 @@
+# Environment files — never commit these
+.env
+.env.local
+.env.production
+*.env
+
+# Config files with secrets
+config.js
+secrets.js
+apikey.js
+apikey.txt
+key.txt
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor folders
+.vscode/
+.idea/
+
+# Node (if used later)
+node_modules/
